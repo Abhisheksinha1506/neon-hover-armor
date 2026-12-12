@@ -1,0 +1,57 @@
+/* style.css — Neon Hover Armor. Neon arena palette. */
+:root {
+  --bg: #05080e; --panel: #0d1622; --panel2: #122036; --line: #1e3350;
+  --ink: #d7e6f5; --dim: #7f96ad; --acc: #e0a458; --glow: #57c7ff; --red: #ff5a3c;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font: 15px/1.5 "SF Mono", "Cascadia Code", Menlo, Consolas, monospace; overflow: hidden; }
+#app { max-width: 1060px; margin: 0 auto; padding: 12px; height: 100%; display: flex; flex-direction: column; }
+
+.screen { display: none; flex: 1; }
+
+.title-block { text-align: center; padding: 10vh 20px 30px; }
+.title-kicker { color: var(--acc); letter-spacing: 4px; font-size: 12px; }
+.title-block h1 { font-size: clamp(30px, 6vw, 56px); margin: 8px 0 0; color: var(--glow);
+  text-shadow: 0 0 26px rgba(87,199,255,.4); letter-spacing: 4px; }
+.title-sub { color: var(--acc); font-size: 16px; letter-spacing: 6px; margin-top: 4px; }
+.title-tag { color: var(--dim); margin: 16px auto 26px; max-width: 500px; }
+.title-buttons { display: flex; gap: 12px; justify-content: center; }
+.title-foot { margin-top: 26px; color: var(--dim); font-size: 11px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 26px 30px; margin: auto; max-width: 560px; }
+.panel h2 { color: var(--acc); margin-top: 0; letter-spacing: 2px; }
+.panel p { color: var(--ink); }
+.dim { color: var(--dim); }
+.brief-list { color: var(--dim); padding-left: 20px; }
+.brief-list li { margin: 6px 0; }
+
+.btn { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 6px; padding: 10px 22px; font: inherit; letter-spacing: 1px;
+  cursor: pointer; }
+.btn:hover { border-color: var(--acc); color: var(--acc); }
+.btn.primary { background: #1d3050; border-color: var(--glow); color: var(--glow); }
+.btn.primary:hover { background: #24406b; }
+.btn.small { padding: 6px 12px; font-size: 12px; }
+
+#stage { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#scene { flex: 1; width: 100%; background: #0a1420; border: 1px solid var(--line);
+  border-radius: 10px; cursor: none; min-height: 380px; }
+#crosshair { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+  border: 2px solid var(--glow); border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 8px rgba(87,199,255,.6); display: none; }
+#screen-play.active ~ #crosshair, #screen-play .screen { }
+
+#hud { display: flex; align-items: center; gap: 16px; padding: 10px 4px 0; flex-wrap: wrap; }
+.hud-left { font-size: 17px; color: var(--acc); letter-spacing: 1px; min-width: 150px; }
+.hud-bars { flex: 1; display: flex; gap: 18px; }
+.bar-wrap { flex: 1; max-width: 300px; }
+.bar-label { font-size: 10px; color: var(--dim); letter-spacing: 1px; }
+.bar { height: 10px; background: #0a1420; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.bar-fill { height: 100%; transition: width .12s linear; }
+.bar-fill.hull { background: linear-gradient(90deg, #1d7a5a, #6fcf97); width: 100%; }
+.bar-fill.heat { background: linear-gradient(90deg, #7a5a1d, var(--acc)); width: 0%; }
+.bar-fill.heat.hot { background: var(--red); }
+.hud-right { display: flex; align-items: center; gap: 10px; }
+.score { color: var(--glow); font-size: 14px; }
+.over { color: var(--acc); font-size: 12px; min-width: 90px; }
