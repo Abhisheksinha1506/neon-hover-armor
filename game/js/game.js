@@ -45,7 +45,7 @@
     });
     if (name === "end") {
       const win = s && s.status === "won";
-      $("endTitle").textContent = win ? "VICTORY" : "DEFEAT";
+      $("endTitle").textContent = win ? "Victory!" : "Defeat";
       $("endText").textContent = win
         ? `All ${D.waves.length} waves cleared. The proving ground is yours, pilot.`
         : "Your hull gave out. The hover craft keep the sky.";
@@ -53,7 +53,7 @@
       if (win) sfx.win(); else sfx.lose();
       if (s && s.score > best) { best = s.score; try { localStorage.setItem("gf3d-best", String(best)); } catch (e) {} }
     }
-    if (name === "briefing") { const b = $("btnBegin"); if (b) b.textContent = "LAUNCH"; }
+    if (name === "briefing") { const b = $("btnBegin"); if (b) b.textContent = "Launch"; }
   }
 
   function newGame() { s = SIM.createGame(); setScreen("briefing"); sfx.click(); }
@@ -64,10 +64,11 @@
 
   /* input */
   function inputState() {
+    const aim = hasDOM() ? REN.toWorld(mouse.x, mouse.y) : mouse; // the mouse is on the page, the sim aims in the arena
     return {
       up: keys["arrowup"] || keys["w"], down: keys["arrowdown"] || keys["s"],
       left: keys["arrowleft"] || keys["a"], right: keys["arrowright"] || keys["d"],
-      aimX: mouse.x, aimY: mouse.y,
+      aimX: aim.x, aimY: aim.y,
       fire: mouse.down || keys[" "],
       boost: keys["shift"]
     };
@@ -104,20 +105,19 @@
   function renderHUD() {
     const hull = $("hullBar"); if (hull) hull.style.width = (100 * s.player.hull / s.player.maxHull) + "%";
     const heat = $("heatBar"); if (heat) { heat.style.width = s.player.heat + "%"; heat.className = "bar-fill heat" + (s.player.overheatT > 0 ? " hot" : ""); }
-    const wv = $("waveText"); if (wv) wv.textContent = `WAVE ${Math.min(s.wave, D.waves.length)}/${D.waves.length}`;
-    const sc = $("scoreText"); if (sc) sc.textContent = "SCORE " + s.score;
-    const hullT = $("hullText"); if (hullT) hullT.textContent = Math.ceil(s.player.hull) + " HP";
-    const ov = $("overText"); if (ov) ov.textContent = s.player.overchargeT > 0 ? "OVERCHARGE " + s.player.overchargeT.toFixed(1) + "s" : "";
+    const wv = $("waveText"); if (wv) wv.textContent = `Wave ${Math.min(s.wave, D.waves.length)} of ${D.waves.length}`;
+    const sc = $("scoreText"); if (sc) sc.textContent = "Score " + s.score;
+    const hullT = $("hullText"); if (hullT) hullT.textContent = "Hull " + Math.ceil(s.player.hull);
+    const ov = $("overText"); if (ov) ov.textContent = s.player.overchargeT > 0 ? "Overcharge " + s.player.overchargeT.toFixed(1) + "s" : "";
     const cv = $("crosshair"); if (cv) { cv.style.left = mouse.x + "px"; cv.style.top = mouse.y + "px"; }
   }
 
   function drawScene() {
-    const cv = $("scene"); if (!cv || !s) return;
-    const ctx = cv.getContext("2d");
-    const view = { w: cv.clientWidth || 960, h: cv.clientHeight || 540 };
-    if (cv.width !== view.w * devicePixelRatio) { cv.width = view.w * devicePixelRatio; cv.height = view.h * devicePixelRatio; }
-    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-    REN.render(ctx, s, view, performance.now() / 1000);
+    // no game on the title screen: the renderer then draws the title backdrop
+    const playing = screen === "play";
+    $("crosshair").style.display = playing ? "block" : "none";
+    $("scene").style.cursor = playing ? "none" : "default";
+    REN.render($("scene").getContext("2d"), screen === "title" ? null : s);
   }
 
   /* init */
@@ -135,7 +135,7 @@
       keys[k] = true; keys[e.key.toLowerCase()] = true;
       if (k === " ") e.preventDefault();
       if (k === "escape" || k === "p") { if (screen === "play") pause(); else if (screen === "pause") resume(); }
-      if (k === "m") { muted = !muted; const b = $("muteBtn"); if (b) b.textContent = muted ? "MUTED" : "SOUND"; }
+      if (k === "m") { muted = !muted; const b = $("muteBtn"); if (b) b.textContent = muted ? "Sound off" : "Sound on"; }
     });
     window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
 
@@ -146,8 +146,8 @@
     $("btnQuitTitle").onclick = toTitle;
     $("btnAgain").onclick = () => { newGame(); };
     $("btnTitle2").onclick = toTitle;
-    $("muteBtn").onclick = () => { muted = !muted; const b = $("muteBtn"); b.textContent = muted ? "MUTED" : "SOUND"; };
-    const bestEl = $("bestText"); if (bestEl) bestEl.textContent = best > 0 ? "BEST " + best : "";
+    $("muteBtn").onclick = () => { muted = !muted; const b = $("muteBtn"); b.textContent = muted ? "Sound off" : "Sound on"; };
+    const bestEl = $("bestText"); if (bestEl) bestEl.textContent = best > 0 ? "Best score " + best : "";
 
     setScreen("title");
     requestAnimationFrame(frame);

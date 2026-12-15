@@ -1,261 +1,80 @@
-/* render.js — Canvas renderer for the hover-armor sim. DOM-guarded.
-   Neon proving-ground: layered grid, glowing hover craft, thruster
-   trails, scanline ambience, particles. */
+/* render.js — neon arena renderer: hover craft over a lit steel deck above a night city. */
 (function (root) {
   "use strict";
 
-  const FX = (typeof window !== "undefined" ? window.FX : require("./fx.js"));
+  const VW = 960, VH = 540, EDGE = 70, TILE = 400; // stage that always fits, camera margin past the wall, deck tile
+  const INK = "#070b1c", FONT = "'Arial Rounded MT Bold','Trebuchet MS',sans-serif";
+  const cam = { x: 0, y: 0 };
+  let prev = null, shake = 0;
 
-  function render(ctx, s, view, t) {
-    const D = root.GF_DATA;
-    const C = D.colors;
-    const FXr = FX;
-
-    // camera follows player with slight lookahead toward aim
-    const p = s.player;
-    const lookX = Math.cos(p.aim) * 60, lookY = Math.sin(p.aim) * 60;
-    const camX = Math.max(0, Math.min(D.arena.w - view.w, p.x + lookX - view.w / 2));
-    const camY = Math.max(0, Math.min(D.arena.h - view.h, p.y + lookY - view.h / 2));
-
-    // ---- background ----
-    const bg = ctx.createRadialGradient(view.w / 2, view.h / 2, 80, view.w / 2, view.h / 2, view.w * 0.75);
-    bg.addColorStop(0, "#0e1c33");
-    bg.addColorStop(0.6, "#0a1420");
-    bg.addColorStop(1, "#060b16");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, view.w, view.h);
-
-    ctx.save();
-    ctx.translate(-camX, -camY);
-
-    // fine + coarse grid (parallax-ish layers)
-    for (const [gs, alpha, lw] of [[100, 0.05, 1], [500, 0.09, 1.5]]) {
-      ctx.strokeStyle = `rgba(90,160,255,${alpha})`; ctx.lineWidth = lw;
-      ctx.beginPath();
-      for (let x = Math.floor(camX / gs) * gs; x < camX + view.w + gs; x += gs) { ctx.moveTo(x, camY); ctx.lineTo(x, camY + view.h); }
-      for (let y = Math.floor(camY / gs) * gs; y < camY + view.h + gs; y += gs) { ctx.moveTo(camX, y); ctx.lineTo(camX + view.w, y); }
-      ctx.stroke();
-    }
-
-    // arena hazard markers — corner pylons + edge glow
-    ctx.strokeStyle = "rgba(60,140,255,0.35)"; ctx.lineWidth = 3;
-    ctx.strokeRect(10, 10, D.arena.w - 20, D.arena.h - 20);
-    for (const [cx, cy] of [[10, 10], [D.arena.w - 10, 10], [10, D.arena.h - 10], [D.arena.w - 10, D.arena.h - 10]]) {
-      const pulse = 0.5 + 0.5 * Math.sin(t * 3 + cx);
-      FXr.glow(ctx, cx, cy, 26, "#57c7ff", 0.5 * pulse);
-      ctx.fillStyle = "#57c7ff";
-      ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // drifting dust motes for depth
-    ctx.fillStyle = "rgba(140,200,255,0.05)";
-    for (let i = 0; i < 40; i++) {
-      const mx = ((i * 173 + t * 12 * (1 + (i % 3))) % D.arena.w);
-      const my = (i * 289) % D.arena.h;
-      if (mx < camX - 10 || mx > camX + view.w + 10 || my < camY - 10 || my > camY + view.h + 10) continue;
-      ctx.fillRect(mx, my, 2, 2);
-    }
-
-    // ---- pickups ----
-    for (const pk of s.pickups) {
-      const blink = pk.t < 2 ? (Math.sin(t * 10) > 0 ? 1 : 0.3) : 1;
-      ctx.globalAlpha = blink;
-      const col = pk.kind === "repair" ? C.pickupRepair : C.pickupOver;
-      const bob = Math.sin(t * 4 + pk.x) * 3;
-      FXr.glow(ctx, pk.x, pk.y + bob, 22, col, 0.55);
-      ctx.save();
-      ctx.translate(pk.x, pk.y + bob);
-      ctx.rotate(t * 1.5);
-      ctx.fillStyle = col;
-      if (pk.kind === "repair") {
-        // wrench-ish cross
-        ctx.fillRect(-2, -8, 4, 16); ctx.fillRect(-8, -2, 16, 4);
-      } else {
-        // lightning bolt
-        ctx.beginPath();
-        ctx.moveTo(3, -9); ctx.lineTo(-4, 1); ctx.lineTo(0, 1); ctx.lineTo(-3, 9); ctx.lineTo(5, -2); ctx.lineTo(1, -2);
-        ctx.closePath(); ctx.fill();
-      }
-      ctx.restore();
-      ctx.globalAlpha = 1;
-    }
-
-    // ---- enemies ----
-    for (const e of s.enemies) {
-      const col = C[e.type];
-      // shadow
-      ctx.fillStyle = "rgba(0,0,0,0.4)";
-      ctx.beginPath(); ctx.ellipse(e.x + 5, e.y + 8, e.radius * 1.1, e.radius * 0.6, 0, 0, Math.PI * 2); ctx.fill();
-
-      // thruster trail opposite aim
-      const tx = e.x - Math.cos(e.aim) * e.radius, ty = e.y - Math.sin(e.aim) * e.radius;
-      const sp = Math.hypot(e.vx || 0, e.vy || 0);
-      if (sp > 30) {
-        const nx = -(e.vx || 0) / sp, ny = -(e.vy || 0) / sp;
-        const grad = ctx.createLinearGradient(tx, ty, tx + nx * 26, ty + ny * 26);
-        grad.addColorStop(0, col); grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.strokeStyle = grad; ctx.lineWidth = 3; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + nx * 22, ty + ny * 22); ctx.stroke();
-      }
-
-      ctx.save();
-      ctx.translate(e.x, e.y); ctx.rotate(e.aim);
-      const r = e.radius;
-      if (e.type === "bulwark") {
-        // heavy gunship: layered hex hull
-        FXr.glow(ctx, 0, 0, r * 1.6, col, 0.25);
-        ctx.fillStyle = FXr.shade(col, -0.25);
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; const px = Math.cos(a) * r, py = Math.sin(a) * r * 0.8; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
-        ctx.closePath(); ctx.fill();
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; const px = Math.cos(a) * r * 0.55, py = Math.sin(a) * r * 0.5; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
-        ctx.closePath(); ctx.fill();
-        // gun barrels
-        ctx.fillStyle = "#0a1420";
-        ctx.fillRect(r * 0.4, -r * 0.35, r * 0.8, r * 0.22);
-        ctx.fillRect(r * 0.4, r * 0.13, r * 0.8, r * 0.22);
-        // core light
-        ctx.fillStyle = "#ffd9a0"; ctx.beginPath(); ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2); ctx.fill();
-      } else if (e.type === "stinger") {
-        // twin-fin interceptor
-        FXr.glow(ctx, 0, 0, r * 1.5, col, 0.3);
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.moveTo(r * 1.3, 0); ctx.lineTo(-r * 0.5, r * 0.55); ctx.lineTo(-r * 0.9, r * 0.9);
-        ctx.lineTo(-r * 0.3, 0); ctx.lineTo(-r * 0.9, -r * 0.9); ctx.lineTo(-r * 0.5, -r * 0.55);
-        ctx.closePath(); ctx.fill();
-        ctx.fillStyle = FXr.shade(col, -0.3);
-        ctx.beginPath(); ctx.moveTo(r * 0.8, 0); ctx.lineTo(-r * 0.3, r * 0.3); ctx.lineTo(-r * 0.3, -r * 0.3); ctx.closePath(); ctx.fill();
-        // cockpit
-        ctx.fillStyle = "#0a1420"; ctx.beginPath(); ctx.arc(r * 0.35, 0, r * 0.22, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#ffd9a0"; ctx.beginPath(); ctx.arc(r * 0.4, 0, r * 0.1, 0, Math.PI * 2); ctx.fill();
-      } else {
-        // drone: dart
-        FXr.glow(ctx, 0, 0, r * 1.4, col, 0.3);
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.moveTo(r * 1.2, 0); ctx.lineTo(-r * 0.4, r * 0.6); ctx.lineTo(-r * 0.8, r * 0.4);
-        ctx.lineTo(-r * 0.4, 0); ctx.lineTo(-r * 0.8, -r * 0.4); ctx.lineTo(-r * 0.4, -r * 0.6);
-        ctx.closePath(); ctx.fill();
-        ctx.fillStyle = FXr.shade(col, -0.3);
-        ctx.beginPath(); ctx.moveTo(r * 0.7, 0); ctx.lineTo(-r * 0.2, r * 0.3); ctx.lineTo(-r * 0.2, -r * 0.3); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = "#ffe9c9"; ctx.beginPath(); ctx.arc(r * 0.35, 0, r * 0.18, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-
-      // hull bar
-      const bw = e.radius * 2.2;
-      ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(e.x - bw / 2, e.y - e.radius - 14, bw, 4);
-      ctx.fillStyle = e.hull / e.maxHull > 0.35 ? col : "#ff5a3c";
-      ctx.fillRect(e.x - bw / 2, e.y - e.radius - 14, bw * Math.max(0, e.hull / e.maxHull), 4);
-    }
-
-    // ---- player ----
-    if (p && p.hull > 0) {
-      const over = p.overchargeT > 0;
-      const pcol = over ? "#ffd166" : C.player;
-      // engine glow behind movement dir
-      const sp = Math.hypot(p.vx || 0, p.vy || 0);
-      if (sp > 20) {
-        const bx = p.x - (p.vx / sp) * p.radius, by = p.y - (p.vy / sp) * p.radius;
-        FXr.glow(ctx, bx, by, 22, over ? "#ffd166" : "#57c7ff", 0.5 + 0.2 * Math.sin(t * 20));
-      }
-      FXr.glow(ctx, p.x, p.y, p.radius * 2.2, over ? "#ffd166" : C.player, over ? 0.7 : 0.45);
-      // hull shadow
-      ctx.fillStyle = "rgba(0,0,0,0.4)";
-      ctx.beginPath(); ctx.ellipse(p.x + 6, p.y + 9, p.radius * 1.15, p.radius * 0.65, 0, 0, Math.PI * 2); ctx.fill();
-
-      ctx.save();
-      ctx.translate(p.x, p.y); ctx.rotate(p.aim);
-      const r = p.radius;
-      // Kestrel hull — sleek dart with wing pods
-      ctx.fillStyle = pcol;
-      ctx.beginPath();
-      ctx.moveTo(r * 1.5, 0);
-      ctx.lineTo(r * 0.2, -r * 0.55);
-      ctx.lineTo(-r * 0.6, -r * 0.85);   // wing tip
-      ctx.lineTo(-r * 0.9, -r * 0.4);
-      ctx.lineTo(-r * 0.5, 0);
-      ctx.lineTo(-r * 0.9, r * 0.4);
-      ctx.lineTo(-r * 0.6, r * 0.85);    // wing tip
-      ctx.lineTo(r * 0.2, r * 0.55);
-      ctx.closePath(); ctx.fill();
-      // hull shading
-      ctx.fillStyle = FXr.shade(pcol, -0.28);
-      ctx.beginPath();
-      ctx.moveTo(r * 1.1, 0);
-      ctx.lineTo(r * 0.1, -r * 0.35); ctx.lineTo(-r * 0.4, -r * 0.5); ctx.lineTo(-r * 0.4, r * 0.5); ctx.lineTo(r * 0.1, r * 0.35);
-      ctx.closePath(); ctx.fill();
-      // canopy
-      ctx.fillStyle = "#06121f";
-      ctx.beginPath(); ctx.ellipse(r * 0.45, 0, r * 0.28, r * 0.16, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#bfeaff";
-      ctx.beginPath(); ctx.ellipse(r * 0.5, -r * 0.04, r * 0.14, r * 0.07, 0, 0, Math.PI * 2); ctx.fill();
-      // engine nozzles
-      ctx.fillStyle = "#0a1420";
-      ctx.fillRect(-r * 1.05, -r * 0.22, r * 0.35, r * 0.16);
-      ctx.fillRect(-r * 1.05, r * 0.06, r * 0.35, r * 0.16);
-      // overcharge aura ring
-      if (over) {
-        ctx.strokeStyle = "rgba(255,209,102,0.7)"; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
-        ctx.beginPath(); ctx.arc(0, 0, r * 1.7, t * 4, t * 4 + Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-      }
-      // overheat warning flicker
-      if (p.overheatT > 0 && Math.floor(t * 12) % 2 === 0) {
-        FXr.glow(ctx, 0, 0, r * 2, "#ff5a3c", 0.5);
-      }
-      ctx.restore();
-
-      // player hull bar
-      const bw = p.radius * 2.4;
-      ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(p.x - bw / 2, p.y - p.radius - 20, bw, 5);
-      ctx.fillStyle = p.hull / p.maxHull > 0.35 ? pcol : "#ff5a3c";
-      ctx.fillRect(p.x - bw / 2, p.y - p.radius - 20, bw * (p.hull / p.maxHull), 5);
-    }
-
-    // ---- bullets ----
-    for (const b of s.bullets) {
-      const col = b.friendly ? C.boltPlayer : C.boltEnemy;
-      const a = Math.atan2(b.vy, b.vx);
-      ctx.save();
-      ctx.translate(b.x, b.y); ctx.rotate(a);
-      FXr.glow(ctx, 0, 0, b.r * 2.4, col, 0.7);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, b.r * 2.2, b.r * 0.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#fff";
-      ctx.beginPath(); ctx.arc(b.r * 0.4, 0, b.r * 0.45, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-
-    // ---- particles ----
-    for (const pt of s.particles) {
-      const a = Math.max(0, pt.life / pt.max);
-      ctx.globalAlpha = a;
-      FXr.glow(ctx, pt.x, pt.y, pt.r || 4, pt.color, 0.8);
-      ctx.fillStyle = pt.color;
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, (pt.r || 4) * a, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-
-    ctx.restore();
-
-    // ---- screen-space: wave banner + vignette + scanlines ----
-    if (s.status === "playing" && s.waveDelay > 0 && s.enemies.length === 0) {
-      const wt = Math.min(1, s.waveDelay);
-      ctx.globalAlpha = Math.min(1, wt);
-      FXr.text(ctx, `WAVE ${Math.min(s.wave + 1, D.waves.length)} / ${D.waves.length}`, view.w / 2, view.h * 0.3, 34, "#9fe8ff", { bold: true, align: "center", stroke: true, strokeColor: "rgba(4,10,20,0.9)" });
-      ctx.globalAlpha = 1;
-    }
-    FXr.vignette(ctx, view.w, view.h, 0.45);
-    // subtle scanlines
-    ctx.fillStyle = "rgba(0,0,0,0.05)";
-    for (let y = 0; y < view.h; y += 4) ctx.fillRect(0, y, view.w, 1);
+  // ---------- ground ----------
+  function deck(g) { // one seamless deck tile
+    g.fillStyle = "#18264a"; g.fillRect(0, 0, TILE, TILE);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { const q = FX.rnd(x * 7 + y * 13); g.fillStyle = q > 0.66 ? "#1e2f5a" : q > 0.33 ? "#1a2950" : "#162245"; FX.box(g, x * 100 + 2, y * 100 + 2, 96, 96, 7); g.fill(); g.strokeStyle = "rgba(140,190,255,.13)"; g.lineWidth = 1.5; g.stroke(); g.fillStyle = "rgba(160,200,255,.22)"; for (const [a, b] of [[11, 11], [89, 11], [11, 89], [89, 89]]) { FX.disc(g, x * 100 + a, y * 100 + b, 2); g.fill(); } }
+    for (const [x, y] of [[1, 0], [2, 2], [0, 3]]) for (let i = 0; i < 6; i++) { FX.box(g, x * 100 + 24, y * 100 + 23 + i * 10, 52, 5, 2); g.fillStyle = "#0d1630"; g.fill(); }
+    const line = (c, w, p) => { g.strokeStyle = c; g.lineWidth = w; FX.poly(g, p, false); g.stroke(); };
+    for (const [c, w] of [["rgba(50,220,255,.12)", 14], ["rgba(90,235,255,.75)", 2.4]]) { line(c, w, [0, 200, 120, 200, 160, 240, 260, 240, 300, 200, 400, 200]); line(c, w, [200, 0, 200, 130, 240, 170, 240, 240]); line(c, w, [200, 400, 200, 300, 160, 260, 160, 240]); }
+    for (const [x, y] of [[160, 240], [240, 240]]) { FX.disc(g, x, y, 7); FX.ink(g, "#aef6ff", 3, "#1a6a9a"); }
+    g.save(); g.translate(302, 92); for (let i = 0; i < 4; i++) { FX.poly(g, [i * 18, 0, i * 18 + 9, 0, i * 18 + 1, 14, i * 18 - 8, 14]); g.fillStyle = "rgba(255,190,70,.6)"; g.fill(); } g.restore();
+  }
+  function abyss(g, w, h) { g.fillStyle = FX.fade(g, 0, 0, 0, h, ["#0a0a26", "#1c0f3c"]); g.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { const x = FX.rnd(i) * w, y = FX.rnd(i + 50) * h, q = 26 + FX.rnd(i + 9) * 60; FX.box(g, x, y, q, q * (0.6 + FX.rnd(i + 2)), 3); g.fillStyle = "rgba(60,60,130,.35)"; g.fill(); for (let k = 0; k < 5; k++) { g.fillStyle = ["#ff5ab8", "#5ae8ff", "#ffd27a"][k % 3]; g.globalAlpha = 0.6; g.fillRect(x + FX.rnd(i + k) * q, y + FX.rnd(i * 3 + k) * q * 0.6, 3, 2); g.globalAlpha = 1; } } }
+  function arena(ctx, v, A) {
+    const tile = FX.layer("deck", TILE, TILE, deck); ctx.save(); ctx.beginPath(); ctx.rect(0, 0, A.w, A.h); ctx.clip();
+    for (let y = Math.max(0, Math.floor(cam.y / TILE)); y * TILE < Math.min(A.h, cam.y + v.h); y++) for (let x = Math.max(0, Math.floor(cam.x / TILE)); x * TILE < Math.min(A.w, cam.x + v.w); x++) ctx.drawImage(tile, x * TILE, y * TILE, TILE + 0.6, TILE + 0.6);
+    const cx = A.w / 2, cy = A.h / 2; ctx.globalAlpha = 0.85; for (const [r, c, w] of [[170, "#ff5ab8", 5], [150, "rgba(255,255,255,.5)", 2], [80, "#ff5ab8", 3]]) { ctx.strokeStyle = c; ctx.lineWidth = w; FX.disc(ctx, cx, cy, r); ctx.stroke(); } ctx.save(); ctx.translate(cx, cy); ctx.rotate(v.t * 0.1); for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); FX.poly(ctx, [96, -14, 138, 0, 96, 14, 106, 0]); ctx.fillStyle = "rgba(255,90,184,.55)"; ctx.fill(); } ctx.restore(); ctx.globalAlpha = 1; ctx.restore();
+    for (const [c, w] of [["rgba(255,70,180,.2)", 34], [INK, 18], ["#3a3f7a", 13], ["#ff6ac8", 4]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.strokeRect(-9, -9, A.w + 18, A.h + 18); }
+    for (let i = 0; i <= A.w; i += 200) for (const [x, y] of [[i, -9], [i, A.h + 9], [-9, i], [A.w + 9, i]]) { if (x < cam.x - 60 || x > cam.x + v.w + 60 || y < cam.y - 60 || y > cam.y + v.h + 60) continue; FX.box(ctx, x - 16, y - 16, 32, 32, 8); FX.ink(ctx, "#50579a", 3, INK); FX.disc(ctx, x, y, 8); FX.ink(ctx, "#ffd0f0", 3, "#ff5ab8"); FX.glow(ctx, x, y, 60, "#ff5ab8", 0.55 + Math.sin(v.t * 3 + i) * 0.15); }
   }
 
-  root.GF_RENDER = { render };
+  // ---------- craft (nose along +x) ----------
+  const grad = (ctx, r, a) => FX.fade(ctx, 0, -r, 0, r, a);
+  function jet(ctx, x, y, len, w, c) { ctx.save(); ctx.globalCompositeOperation = "lighter"; for (const [k, col] of [[1, c], [0.55, "#fff"]]) { ctx.beginPath(); ctx.moveTo(x, y - w * k); ctx.quadraticCurveTo(x - len * k * 0.6, y - w * k * 0.7, x - len * k, y); ctx.quadraticCurveTo(x - len * k * 0.6, y + w * k * 0.7, x, y + w * k); ctx.fillStyle = col; ctx.globalAlpha = k === 1 ? 0.7 : 0.9; ctx.fill(); } ctx.restore(); }
+  function kestrelHull(ctx, thrust, over) { const f = 0.8 + Math.random() * 0.4; for (const d of [-1, 1]) jet(ctx, -17, d * 8, (10 + thrust * 24) * f, 5, over ? "#ffc23a" : "#3ad0ff"); for (const d of [-1, 1]) { FX.poly(ctx, [12, d * 11, 2, d * 21, -20, d * 22, -15, d * 8]); FX.ink(ctx, grad(ctx, 22, ["#4ac6ff", "#1a62c0"]), 2.4, INK); FX.poly(ctx, [2, d * 18, -15, d * 19, -13, d * 15, 3, d * 14]); ctx.fillStyle = "#fff"; ctx.fill(); } FX.poly(ctx, [27, 0, 14, -10, -12, -13, -20, -6, -20, 6, -12, 13, 14, 10]); FX.ink(ctx, grad(ctx, 13, ["#d8f4ff", "#62c4f8", "#2a78d0"]), 2.6, INK); FX.poly(ctx, [24, 0, 14, -4, 14, 4]); ctx.fillStyle = "#ff9a3a"; ctx.fill(); }
+  function kestrelGun(ctx, over, kick) { FX.box(ctx, 4 - kick, -3.4, 24, 6.8, 2); FX.ink(ctx, "#e8f4ff", 2.2, INK); FX.box(ctx, 22 - kick, -4.6, 7, 9.2, 2); FX.ink(ctx, over ? "#ffc23a" : "#3a4a7a", 2, INK); FX.disc(ctx, -1, 0, 9.4); FX.ink(ctx, grad(ctx, 9, ["#fff", "#8ab4dc"]), 2.4, INK); ctx.beginPath(); ctx.ellipse(1.5, 0, 5.4, 4.4, 0, 0, FX.TAU); FX.ink(ctx, "#123a6a", 1.6, INK); ctx.beginPath(); ctx.ellipse(3, -1.5, 2.6, 1.4, -0.3, 0, FX.TAU); ctx.fillStyle = "#8ae8ff"; ctx.fill(); }
+  function foe(ctx, e, t, kick) {
+    if (e.type === "drone") { for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4, x = Math.cos(a) * 14, y = Math.sin(a) * 14; FX.poly(ctx, [0, 0, x * 1.1 - y * 0.2, y * 1.1 + x * 0.2, x * 1.1 + y * 0.2, y * 1.1 - x * 0.2]); FX.ink(ctx, "#8a2c3a", 2, INK); FX.disc(ctx, x, y, 7); FX.ink(ctx, "rgba(255,190,170,.55)", 1.8, INK); ctx.save(); ctx.translate(x, y); ctx.rotate(t * 24 + i); FX.box(ctx, -6, -1.3, 12, 2.6, 1); ctx.fillStyle = "#fff"; ctx.fill(); ctx.restore(); } FX.box(ctx, 5 - kick, -2.6, 13, 5.2, 2); FX.ink(ctx, "#ffd0b8", 1.8, INK); FX.disc(ctx, 0, 0, 10); FX.ink(ctx, grad(ctx, 10, ["#ff8a6a", "#d0343c"]), 2.4, INK); FX.disc(ctx, 3, 0, 4.4); FX.ink(ctx, "#fff0a0", 1.8, INK); }
+    else if (e.type === "stinger") { jet(ctx, -12, 0, 16 + Math.random() * 10, 5, "#ffb03a"); for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(2, d * 4); ctx.quadraticCurveTo(-2, d * 22, -19, d * 19); ctx.quadraticCurveTo(-12, d * 12, -12, d * 4); ctx.closePath(); FX.ink(ctx, grad(ctx, 20, ["#ffe27a", "#f09a2a"]), 2.3, INK); FX.poly(ctx, [4, d * 5, 21 - kick, d * 5, 21 - kick, d * 9, 2, d * 9]); FX.ink(ctx, "#5a4a6a", 1.8, INK); } ctx.beginPath(); ctx.ellipse(0, 0, 17, 7.6, 0, 0, FX.TAU); FX.ink(ctx, "#ffc83a", 2.4, INK); ctx.save(); ctx.clip(); ctx.fillStyle = INK; for (const x of [-12, -5]) ctx.fillRect(x, -9, 3.6, 18); ctx.restore(); ctx.beginPath(); ctx.ellipse(8, 0, 5, 4, 0, 0, FX.TAU); FX.ink(ctx, "#ff4a5a", 1.8, INK); }
+    else { for (const d of [-1, 1]) { FX.box(ctx, -23, d * 18 - 7, 42, 14, 6); FX.ink(ctx, "#4a2c82", 2.6, INK); for (let i = 0; i < 4; i++) { FX.disc(ctx, -15 + i * 9, d * 18, 2.8); ctx.fillStyle = "#ff8af4"; ctx.fill(); } } FX.poly(ctx, [24, -9, 24, 9, 12, 19, -15, 19, -25, 9, -25, -9, -15, -19, 12, -19]); FX.ink(ctx, grad(ctx, 19, ["#d0a4ff", "#8a5ae0", "#5a30a8"]), 2.8, INK); for (const d of [-1, 1]) { FX.box(ctx, 4 - kick, d * 6.5 - 3.6, 29, 7.2, 2); FX.ink(ctx, "#e4d8ff", 2.2, INK); } FX.disc(ctx, 0, 0, 12.5); FX.ink(ctx, grad(ctx, 12, ["#f0e0ff", "#9a70e0"]), 2.5, INK); FX.disc(ctx, 3, 0, 5.4); FX.ink(ctx, "#ff5ad0", 2, INK); }
+  }
+  const LIGHT = { drone: "#ff5a3a", stinger: "#ffb03a", bulwark: "#b05aff" };
+
+  // ---------- frame ----------
+  function react(s) {
+    if (!prev || prev.s !== s) { prev = { s, foes: new Map(), hull: s.player.hull, shots: new Set(), picks: new Set(), over: 0, wave: 0, waveT: 0, hot: 0 }; FX.clear(); shake = 0; FX.mem(s.player).a = s.player.aim; }
+    const alive = new Set(s.enemies); for (const [e, hull] of prev.foes) { if (!alive.has(e)) { const c = LIGHT[e.type], n = e.type === "bulwark" ? 2 : 1; FX.emit({ kind: "ring", x: e.x, y: e.y, life: 0.5, size: 8, grow: 190 * n, color: c }); FX.burst(16 * n, 260, { kind: "spark", x: e.x, y: e.y, life: 0.6, size: 4, color: c }); FX.burst(9 * n, 150, { kind: "chunk", x: e.x, y: e.y, life: 0.9, size: 5, color: "#5a5f8a", drag: 2 }); FX.burst(8, 60, { kind: "smoke", x: e.x, y: e.y, life: 0.9, size: 12, grow: 16, color: "#3a2a5a" }); FX.emit({ kind: "text", str: "+" + e.score, x: e.x, y: e.y - 20, vx: 0, vy: -46, life: 1, size: 20, color: "#ffe27a" }); shake = Math.max(shake, 5 * n); prev.foes.delete(e); } else if (e.hull < hull) { FX.mem(e).hit = 0.12; FX.burst(5, 160, { kind: "spark", x: e.x, y: e.y, life: 0.25, size: 3, color: "#bdf4ff" }); } } for (const e of s.enemies) { if (!prev.foes.has(e)) FX.emit({ kind: "ring", x: e.x, y: e.y, life: 0.7, size: 60, grow: -70, color: LIGHT[e.type] }); prev.foes.set(e, e.hull); }
+    const live = new Set(s.bullets); for (const b of s.bullets) if (!prev.shots.has(b)) { const a = Math.atan2(b.vy, b.vx); FX.burst(3, 90, { kind: "spark", x: b.x, y: b.y, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, life: 0.15, size: 3, color: b.friendly ? "#aef6ff" : "#ffb08a" }); let who = b.friendly ? s.player : null, d = 40; if (!who) for (const e of s.enemies) { const q = Math.hypot(e.x - b.x, e.y - b.y); if (q < d) { d = q; who = e; } } if (who) FX.mem(who).kick = 5; } prev.shots = live;
+    const p = s.player; if (p.hull < prev.hull) { shake = 8; prev.hot = 0.35; FX.burst(10, 200, { kind: "spark", x: p.x, y: p.y, life: 0.4, size: 4, color: "#ff9a6a" }); } if (p.hull > prev.hull) FX.emit({ kind: "text", str: "Repaired", x: p.x, y: p.y - 34, vx: 0, vy: -40, life: 1, size: 17, color: "#8affb0" }); if (p.overchargeT > prev.over + 1) FX.emit({ kind: "text", str: "Overcharge!", x: p.x, y: p.y - 34, vx: 0, vy: -40, life: 1.2, size: 19, color: "#ffd23a" }); if (p.hull <= 0 && prev.hull > 0) { FX.burst(40, 340, { kind: "spark", x: p.x, y: p.y, life: 1, size: 5, color: "#5ad8ff" }); FX.emit({ kind: "ring", x: p.x, y: p.y, life: 0.8, size: 10, grow: 320, color: "#fff" }); } prev.hull = p.hull; prev.over = p.overchargeT; if (s.wave !== prev.wave) { prev.wave = s.wave; prev.waveT = 2.2; }
+  }
+  function craft(ctx, o, t, body) { const m = FX.mem(o); m.kick = (m.kick || 0) * Math.exp(-14 * FX.view.dt); m.hit = Math.max(0, (m.hit || 0) - FX.view.dt); const bob = Math.sin(t * 4 + (o.radius || 0) + o.x * 0.01) * 1.5; FX.shadow(ctx, o.x + 7, o.y + 15, o.radius * 1.35, o.radius, 0.45); ctx.save(); ctx.translate(o.x, o.y + bob); body(m); ctx.restore(); }
+  function battle(ctx, s, v) {
+    const A = root.GF_DATA.arena, p = s.player, t = v.t; react(s); const fit = (c, size, lim) => size > lim + EDGE * 2 ? (lim - size) / 2 : FX.clamp(c - size / 2, -EDGE, lim + EDGE - size); cam.x = fit(p.x, v.w, A.w); cam.y = fit(p.y, v.h, A.h); cam.k = 1;
+    ctx.drawImage(FX.layer("abyss", v.w, v.h, abyss), v.x, v.y, v.w, v.h); shake = Math.max(0, shake - v.dt * 20); const q = v.calm ? 0 : shake; ctx.save(); ctx.translate(v.x - cam.x + (Math.random() - 0.5) * q, v.y - cam.y + (Math.random() - 0.5) * q); arena(ctx, v, A);
+    for (const k of s.pickups) { const c = k.kind === "repair" ? "#4aff9a" : "#ffc23a"; if (k.t < 0 && Math.sin(t * 12) < -0.3) continue; const y = k.y + Math.sin(t * 4) * 3; FX.glow(ctx, k.x, y, 56, c, 0.9); FX.shadow(ctx, k.x, k.y + 18, 13, 5); ctx.save(); ctx.translate(k.x, y); FX.box(ctx, -14, -14, 28, 28, 8); FX.ink(ctx, k.kind === "repair" ? "#2aa868" : "#d8842a", 2.8, INK); if (k.kind === "repair") { FX.poly(ctx, [-3.5, -9, 3.5, -9, 3.5, -3.5, 9, -3.5, 9, 3.5, 3.5, 3.5, 3.5, 9, -3.5, 9, -3.5, 3.5, -9, 3.5, -9, -3.5, -3.5, -3.5]); } else FX.poly(ctx, [3, -11, -8, 2, -1, 2, -3, 11, 8, -2, 1, -2]); ctx.fillStyle = "#fff"; ctx.fill(); ctx.restore(); }
+    for (const e of s.enemies) { FX.glow(ctx, e.x, e.y, e.radius * 2.6, LIGHT[e.type], 0.5); craft(ctx, e, t, m => { ctx.rotate(e.aim); const k = e.type === "bulwark" ? 1.02 : 1.12; ctx.scale(k, k); foe(ctx, e, t, m.kick); if (m.hit > 0) { ctx.globalCompositeOperation = "source-atop"; ctx.globalCompositeOperation = "lighter"; FX.disc(ctx, 0, 0, e.radius); ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.fill(); } }); if (e.hull < e.maxHull) FX.bar(ctx, e.x - 22, e.y - e.radius - 20, 44, 8, e.hull / e.maxHull, ["#ffb08a", "#e83a4a"]); }
+    if (p.hull > 0) { const m = FX.mem(p), sp = Math.hypot(p.vx, p.vy); if (sp > 20) { let d = Math.atan2(p.vy, p.vx) - m.a; d = Math.atan2(Math.sin(d), Math.cos(d)); m.a += d * FX.ease(9); } const over = p.overchargeT > 0; FX.glow(ctx, p.x, p.y, 62, over ? "#ffb03a" : "#2ab0ff", 0.75); if (sp > 260 && !v.calm) FX.emit({ kind: "smoke", x: p.x - Math.cos(m.a) * 20, y: p.y - Math.sin(m.a) * 20, vx: 0, vy: 0, life: 0.35, size: 8, color: "#6ae0ff", alpha: 0.35 }); craft(ctx, p, t, q => { ctx.scale(1.15, 1.15); ctx.save(); ctx.rotate(m.a); kestrelHull(ctx, Math.min(1, sp / 400), over); ctx.restore(); ctx.rotate(p.aim); kestrelGun(ctx, over, q.kick); }); }
+    for (const b of s.bullets) { const a = Math.atan2(b.vy, b.vx), c = b.friendly ? (p.overchargeT > 0 ? "#ffc23a" : "#3ad8ff") : "#ff5a4a", k = b.dmg > 20 ? 1.7 : 1; FX.glow(ctx, b.x, b.y, 24 * k, c, 0.9); ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(a); FX.box(ctx, -15 * k, -3.4 * k, 22 * k, 6.8 * k, 4 * k); ctx.fillStyle = c; ctx.fill(); FX.box(ctx, -6 * k, -1.8 * k, 12 * k, 3.6 * k, 2 * k); ctx.fillStyle = "#fff"; ctx.fill(); ctx.restore(); } FX.particles(ctx); ctx.restore();
+    for (const e of s.enemies) { const x = e.x - cam.x + v.x, y = e.y - cam.y + v.y, l = v.x + 26, r = v.x + v.w - 26, u = v.y + 74, d = v.y + v.h - 26; if (x > l - 10 && x < r + 10 && y > v.y + 40 && y < d + 10) continue; const ax = FX.clamp(x, l, r), ay = FX.clamp(y, u, d); ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.atan2(y - ay, x - ax)); FX.poly(ctx, [14, 0, -9, -11, -4, 0, -9, 11]); FX.ink(ctx, LIGHT[e.type], 2.6, INK); ctx.restore(); }
+    FX.vignette(ctx, 0.55, "#05041a"); prev.hot = Math.max(0, prev.hot - v.dt); if (prev.hot > 0) { ctx.globalAlpha = prev.hot * 1.4; FX.vignette(ctx, prev.hot * 2, "#ff2a3a"); ctx.globalAlpha = 1; } prev.waveT -= v.dt; if (prev.waveT > 0) { ctx.globalAlpha = Math.min(1, prev.waveT * 2); FX.text(ctx, "Wave " + s.wave, VW / 2, 170, { font: FONT, size: 58, color: "#ffe27a", line: INK, width: 13 }); ctx.globalAlpha = 1; }
+  }
+
+  // ---------- title ----------
+  function city(g, w, h) {
+    const y0 = h * 0.64; g.fillStyle = FX.fade(g, 0, 0, 0, y0, ["#130a3a", "#4a1a7a", "#d03a92", "#ff9a6a"]); g.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { g.globalAlpha = FX.rnd(i) * 0.8; FX.disc(g, FX.rnd(i + 5) * w, FX.rnd(i + 30) * y0 * 0.6, 0.6 + FX.rnd(i + 2)); g.fillStyle = "#fff"; g.fill(); } g.globalAlpha = 1; const sx = w / 2, sy = y0 - 60; FX.glow(g, sx, sy, 330, "#ff7ab0", 0.7); g.save(); FX.disc(g, sx, sy, 138); g.clip(); g.fillStyle = FX.fade(g, 0, sy - 138, 0, sy + 138, ["#fff0a0", "#ffb04a", "#ff4a9a"]); g.fillRect(sx - 140, sy - 140, 280, 280); g.restore();
+    for (const [c, q, b, n] of [["#6a2a8c", 1, 150, 34], ["#2c1458", 0.7, 110, 46]]) for (let i = 0; i < n; i++) { const x = i / n * (w + 60) - 30, far = Math.abs(x / w - 0.5) * 2, bh = (30 + FX.rnd(i * 5 + b) * b) * (0.35 + far), bw = 26 + FX.rnd(i + b) * 34; g.fillStyle = c; g.fillRect(x, y0 - bh, bw, bh + 2); if (q < 1) for (let k = 0; k < bh / 11 - 1; k++) for (let j = 0; j < bw / 9 - 1; j++) if (FX.rnd(i * 31 + k * 7 + j) > 0.55) { g.fillStyle = FX.rnd(k + j + i) > 0.5 ? "#ffd27a" : "#5ae8ff"; g.fillRect(x + 4 + j * 9, y0 - bh + 6 + k * 11, 4, 5); } }
+    g.fillStyle = FX.fade(g, 0, y0, 0, h, ["#3a1a6a", "#0c0a2a"]); g.fillRect(0, y0, w, h - y0); g.strokeStyle = "rgba(90,240,255,.75)"; g.lineWidth = 1.8; for (let i = -22; i <= 22; i++) { g.beginPath(); g.moveTo(sx + i * 26, y0); g.lineTo(sx + i * 190, h); g.stroke(); } FX.glow(g, sx, y0, 380, "#ff5ab8", 0.35);
+  }
+  function heroTank(ctx, t) { // side view, nose to the right
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; for (const x of [-96, -20, 62]) { const l = 34 + Math.sin(t * 20 + x) * 5; ctx.fillStyle = FX.fade(ctx, 0, 24, 0, 24 + l, ["rgba(120,240,255,.95)", "rgba(40,150,255,0)"]); FX.poly(ctx, [x - 20, 24, x + 20, 24, x + 11, 24 + l, x - 11, 24 + l]); ctx.fill(); } ctx.restore(); jet(ctx, -136, -2, 70 + Math.random() * 14, 15, "#3ad0ff");
+    FX.poly(ctx, [-30, -76, -62, -124, -42, -124, -2, -78]); FX.ink(ctx, "#ff9a3a", 4.5, INK); FX.box(ctx, 44, -66, 142, 17, 5); FX.ink(ctx, "#e4f2ff", 4.5, INK); FX.box(ctx, 164, -72, 30, 29, 7); FX.ink(ctx, "#4a5a9a", 4.5, INK); FX.glow(ctx, 196, -58, 34, "#5ae8ff", 0.9); ctx.beginPath(); ctx.moveTo(-70, -34); ctx.quadraticCurveTo(-70, -82, -20, -84); ctx.lineTo(28, -82); ctx.quadraticCurveTo(64, -74, 72, -34); ctx.closePath(); FX.ink(ctx, FX.fade(ctx, 0, -84, 0, -34, ["#f0fbff", "#86c8f4"]), 4.8, INK); ctx.beginPath(); ctx.moveTo(2, -72); ctx.quadraticCurveTo(44, -70, 54, -46); ctx.lineTo(4, -46); ctx.closePath(); FX.ink(ctx, FX.fade(ctx, 0, -72, 40, -40, ["#8af0ff", "#164a8a"]), 4, INK);
+    ctx.beginPath(); ctx.moveTo(-132, -20); ctx.lineTo(-104, -40); ctx.lineTo(92, -40); ctx.lineTo(168, -4); ctx.lineTo(142, 22); ctx.lineTo(-116, 26); ctx.closePath(); FX.ink(ctx, FX.fade(ctx, 0, -40, 0, 26, ["#8ae0ff", "#2a96ec", "#1a52b0"]), 5, INK); FX.poly(ctx, [-96, -22, 84, -22, 110, -8, -100, -8]); ctx.fillStyle = "#fff"; ctx.fill(); FX.poly(ctx, [84, -22, 110, -8, 140, -8, 106, -22]); ctx.fillStyle = "#ff9a3a"; ctx.fill(); FX.box(ctx, -140, -24, 22, 40, 6); FX.ink(ctx, "#3a4a7a", 4, INK); for (const x of [-96, -20, 62]) { FX.box(ctx, x - 24, 16, 48, 14, 6); FX.ink(ctx, "#3a4a7a", 4, INK); }
+  }
+  function title(ctx, v) { const t = v.t, y0 = v.y + v.h * 0.64; FX.clear(); prev = null; ctx.drawImage(FX.layer("city", v.w, v.h, city), v.x, v.y, v.w, v.h); ctx.lineWidth = 2; for (let i = 0; i < 9; i++) { const k = ((i + (v.calm ? 0 : t * 0.9)) % 9) / 9; ctx.strokeStyle = `rgba(90,240,255,${0.25 + k * 0.5})`; const y = y0 + k * k * v.h * 0.36; ctx.beginPath(); ctx.moveTo(v.x, y); ctx.lineTo(v.x + v.w, y); ctx.stroke(); } const low = root.innerHeight < 460, x = low ? v.x + 190 : VW / 2 - 16, y = v.y + v.h - 84 + Math.sin(t * 2) * 5; FX.shadow(ctx, x, v.y + v.h - 26, 150, 14, 0.5); FX.glow(ctx, x, y + 20, 240, "#2ab0ff", 0.5); for (const [a, b, d, c] of [[-340, -170, -1, "drone"], [360, -170, 1, "stinger"]]) { ctx.save(); ctx.translate(VW / 2 + a, y + b + Math.sin(t * 2.4 + a) * 8); FX.glow(ctx, 0, 0, 80, LIGHT[c], 0.8); ctx.rotate(Math.PI / 2 + d * 0.5); ctx.scale(2, 2); foe(ctx, { type: c }, t, 0); ctx.restore(); } ctx.save(); ctx.translate(x, y); ctx.scale(0.86, 0.86); ctx.rotate(Math.sin(t * 1.4) * 0.012); heroTank(ctx, t); ctx.restore(); FX.vignette(ctx, 0.5, "#0a0420"); }
+
+  /** Draws one frame; without a running game (`s` null) it draws the title backdrop. */
+  function render(ctx, s) { const v = FX.begin(ctx, VW, VH); if (s) battle(ctx, s, v); else title(ctx, v); }
+  /** Arena position under a point on the page, for mouse aiming. */
+  function toWorld(px, py) { const v = FX.view; return { x: cam.x + px / root.innerWidth * v.w, y: cam.y + py / root.innerHeight * v.h }; }
+
+  root.GF_RENDER = { render, toWorld };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GF_RENDER;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -7,16 +7,17 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+<canvas id="scene"></canvas>
 <div id="app">
 
   <section id="screen-title" class="screen">
     <div class="title-block">
-      <div class="title-kicker">ARENA COMBAT</div>
-      <h1>NEON HOVER ARMOR</h1>
+      <div class="title-kicker">Arena combat</div>
+      <h1>Neon Hover Armor</h1>
       <div class="title-sub">Demo</div>
       <p class="title-tag">Pilot the Kestrel. Clear three waves of hostile hover craft. Don't die.</p>
       <div class="title-buttons">
-        <button id="btnNew" class="btn primary">NEW GAME</button>
+        <button id="btnNew" class="btn primary">New game</button>
       </div>
       <div id="bestText" class="title-foot"></div>
       <div class="title-foot">Runs in your browser</div>
@@ -25,33 +26,32 @@
 
   <section id="screen-briefing" class="screen">
     <div class="panel narrow">
-      <h2>BRIEFING</h2>
-      <p>Hostile hover craft are probing the proving ground. Three waves inbound — drones first, then strafing stingers, then bulwark gunships.</p>
+      <h2>Briefing</h2>
+      <p>Hostile hover craft are probing the proving ground. Three waves are coming: drones first, then strafing stingers, then bulwark gunships.</p>
       <ul class="brief-list">
-        <li>WASD / arrows — thrust &amp; strafe</li>
-        <li>Mouse — aim · Click / Space — fire · Shift — boost</li>
+        <li>WASD or arrows to move</li>
+        <li>Mouse to aim. Click or Space to fire. Shift to boost</li>
         <li>Grab repair cells and overcharges from kills</li>
         <li>Clear all 3 waves to win. Hull at zero ends the run.</li>
       </ul>
-      <button id="btnBegin" class="btn primary">LAUNCH</button>
+      <button id="btnBegin" class="btn primary">Launch</button>
     </div>
   </section>
 
   <section id="screen-play" class="screen">
     <div id="stage">
-      <canvas id="scene" width="960" height="540"></canvas>
       <div id="crosshair"></div>
       <header id="hud">
-        <div class="hud-left"><span id="waveText">WAVE 0/3</span></div>
+        <div class="hud-left"><span id="waveText">Wave 0 of 3</span></div>
         <div class="hud-bars">
-          <div class="bar-wrap"><span class="bar-label" id="hullText">120 HP</span><div class="bar"><div id="hullBar" class="bar-fill hull"></div></div></div>
-          <div class="bar-wrap"><span class="bar-label">HEAT</span><div class="bar"><div id="heatBar" class="bar-fill heat"></div></div></div>
+          <div class="bar-wrap"><span class="bar-label" id="hullText">Hull 120</span><div class="bar"><div id="hullBar" class="bar-fill hull"></div></div></div>
+          <div class="bar-wrap"><span class="bar-label">Heat</span><div class="bar"><div id="heatBar" class="bar-fill heat"></div></div></div>
         </div>
         <div class="hud-right">
           <span id="overText" class="over"></span>
-          <span id="scoreText" class="score">SCORE 0</span>
-          <button id="muteBtn" class="btn small">SOUND</button>
-          <button id="btnPause" class="btn small">PAUSE</button>
+          <span id="scoreText" class="score">Score 0</span>
+          <button id="muteBtn" class="btn small">Sound on</button>
+          <button id="btnPause" class="btn small">Pause</button>
         </div>
       </header>
     </div>
@@ -59,30 +59,31 @@
 
   <section id="screen-pause" class="screen">
     <div class="panel narrow">
-      <h2>PAUSED</h2>
+      <h2>Paused</h2>
       <p>The proving ground holds its breath.</p>
       <div class="title-buttons">
-        <button id="btnResume" class="btn primary">RESUME</button>
-        <button id="btnQuitTitle" class="btn">QUIT TO TITLE</button>
+        <button id="btnResume" class="btn primary">Resume</button>
+        <button id="btnQuitTitle" class="btn">Quit to title</button>
       </div>
     </div>
   </section>
 
   <section id="screen-end" class="screen">
     <div class="panel narrow">
-      <h2 id="endTitle">VICTORY</h2>
+      <h2 id="endTitle">Victory</h2>
       <p id="endText"></p>
       <p id="endStats" class="dim"></p>
       <div class="title-buttons">
-        <button id="btnAgain" class="btn primary">PLAY AGAIN</button>
-        <button id="btnTitle2" class="btn">TITLE</button>
+        <button id="btnAgain" class="btn primary">Play again</button>
+        <button id="btnTitle2" class="btn">Title</button>
       </div>
     </div>
   </section>
 
 </div>
-<script src="js/fx.js"></script><script src="js/data.js"></script>
+<script src="js/data.js"></script>
 <script src="js/sim.js"></script>
+<script src="js/fx.js"></script>
 <script src="js/render.js"></script>
 <script src="js/game.js"></script>
 <a id="source-link" href="https://github.com/Abhisheksinha1506/neon-hover-armor" target="_blank" rel="noopener" style="position:fixed;right:6px;bottom:4px;z-index:9999;font:11px/1.4 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:2px 7px;border-radius:4px;text-decoration:none;opacity:.6">Source on GitHub</a>
