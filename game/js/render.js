@@ -1,4 +1,4 @@
-/* render.js — Canvas renderer for the hover-tanks sim. DOM-guarded.
+/* render.js — Canvas renderer for the hover-armor sim. DOM-guarded.
    Neon proving-ground: layered grid, glowing hover craft, thruster
    trails, scanline ambience, particles. */
 (function (root) {
