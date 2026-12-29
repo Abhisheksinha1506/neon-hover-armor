@@ -8,6 +8,9 @@ Pilot a hover tank through three waves of hostile hover craft in a neon arena sh
 
 **Play it:** https://neon-hover-armor.vercel.app
 
+
+![neon-hover-armor Architecture](docs/architecture.svg)
+
 ## Features
 
 - Player hover tank "Kestrel" with thrust/strafe movement, boost with heat
